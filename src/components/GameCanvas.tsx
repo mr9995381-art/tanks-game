@@ -3,14 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Tank, Bullet, Wall, PowerUp, PlayerId, GameState } from '../types';
 import { GAME_SETTINGS, COLORS } from '../constants';
 import { audioSystem } from '../utils/audio';
 import confetti from 'canvas-confetti';
 
 interface GameCanvasProps {
-  onGameOver: (winnerId: PlayerId) => void;
+  onGameOver: (winnerId: PlayerId | 0) => void;
 }
 
 export default function GameCanvas({ onGameOver }: GameCanvasProps) {
@@ -27,12 +27,16 @@ export default function GameCanvas({ onGameOver }: GameCanvasProps) {
     walls: [] as Wall[],
     powerUps: [] as PowerUp[],
     keys: new Set<string>(),
+    touchInputs: {} as Record<number, { dx: number, dy: number, shoot: boolean }>,
     lastFrameTime: 0,
     gameActive: true,
     shake: 0,
   });
 
+  const [isTouch, setIsTouch] = useState(false);
+
   useEffect(() => {
+    setIsTouch('ontouchstart' in window || navigator.maxTouchPoints > 0);
     // Initialize game entities
     const initialTanks: Tank[] = [
       { id: 1, x: 100, y: 100, rotation: 0, health: 100, maxHealth: 100, lastShot: 0, color: COLORS.P1, speed: GAME_SETTINGS.TANK_SPEED, isShielded: false, powerUps: { rapidFire: 0, shield: 0, speedBoost: 0 } },
@@ -134,18 +138,19 @@ export default function GameCanvas({ onGameOver }: GameCanvasProps) {
         ].find(c => c.id === tank.id)!;
 
         // Rotation
-        if (keys.has(controls.left)) tank.rotation -= GAME_SETTINGS.TANK_ROTATION_SPEED;
-        if (keys.has(controls.right)) tank.rotation += GAME_SETTINGS.TANK_ROTATION_SPEED;
+        const touchInput = stateRef.current.touchInputs[tank.id];
+        if (keys.has(controls.left) || (touchInput && touchInput.dx < -0.2)) tank.rotation -= GAME_SETTINGS.TANK_ROTATION_SPEED;
+        if (keys.has(controls.right) || (touchInput && touchInput.dx > 0.2)) tank.rotation += GAME_SETTINGS.TANK_ROTATION_SPEED;
 
         // Movement
         const speed = tank.powerUps.speedBoost > now ? tank.speed * 1.5 : tank.speed;
         let dx = 0;
         let dy = 0;
-        if (keys.has(controls.up)) {
+        if (keys.has(controls.up) || (touchInput && touchInput.dy < -0.2)) {
             dx = Math.cos(tank.rotation) * speed;
             dy = Math.sin(tank.rotation) * speed;
         }
-        if (keys.has(controls.down)) {
+        if (keys.has(controls.down) || (touchInput && touchInput.dy > 0.2)) {
             dx = -Math.cos(tank.rotation) * speed;
             dy = -Math.sin(tank.rotation) * speed;
         }
@@ -176,7 +181,7 @@ export default function GameCanvas({ onGameOver }: GameCanvasProps) {
 
         // Shooting
         const cooldown = tank.powerUps.rapidFire > now ? GAME_SETTINGS.SHOT_COOLDOWN / 2 : GAME_SETTINGS.SHOT_COOLDOWN;
-        if (keys.has(controls.shoot) && now - tank.lastShot > cooldown) {
+        if ((keys.has(controls.shoot) || (touchInput && touchInput.shoot)) && now - tank.lastShot > cooldown) {
             tank.lastShot = now;
             bullets.push({
                 id: Math.random().toString(36).substr(2, 9),
@@ -259,7 +264,7 @@ export default function GameCanvas({ onGameOver }: GameCanvasProps) {
     const aliveTanks = tanks.filter(t => t.health > 0);
     if (aliveTanks.length <= 1 && tanks.length > 1) {
         stateRef.current.gameActive = false;
-        setTimeout(() => onGameOver(aliveTanks[0]?.id || 0 as PlayerId), 1000);
+        setTimeout(() => onGameOver(aliveTanks[0]?.id ?? 0), 1000);
     }
   };
 
@@ -385,13 +390,48 @@ export default function GameCanvas({ onGameOver }: GameCanvasProps) {
   };
 
   return (
-    <div className="relative border-4 border-white/20 rounded-lg overflow-hidden glass shadow-2xl">
+    <div className="relative border-4 border-white/20 rounded-lg overflow-hidden glass shadow-2xl touch-none select-none">
       <canvas
         ref={canvasRef}
         width={GAME_SETTINGS.WIDTH}
         height={GAME_SETTINGS.HEIGHT}
         className="max-w-full h-auto block"
       />
+      
+      {/* Mobile Touch Controls */}
+      {isTouch && (
+        <div className="absolute inset-0 pointer-events-none">
+          {/* P1: Bottom Left */}
+          <TouchControlPad 
+            playerId={1} 
+            color={COLORS.P1} 
+            className="bottom-4 left-4" 
+            onInput={(input) => stateRef.current.touchInputs[1] = input} 
+          />
+          {/* P2: Bottom Right */}
+          <TouchControlPad 
+            playerId={2} 
+            color={COLORS.P2} 
+            className="bottom-4 right-4" 
+            onInput={(input) => stateRef.current.touchInputs[2] = input} 
+          />
+          {/* P3: Top Left */}
+          <TouchControlPad 
+            playerId={3} 
+            color={COLORS.P3} 
+            className="top-20 left-4" // Offset from HUD
+            onInput={(input) => stateRef.current.touchInputs[3] = input} 
+          />
+          {/* P4: Top Right */}
+          <TouchControlPad 
+            playerId={4} 
+            color={COLORS.P4} 
+            className="top-20 right-4" // Offset from HUD
+            onInput={(input) => stateRef.current.touchInputs[4] = input} 
+          />
+        </div>
+      )}
+
       {/* HUD Overlay */}
       <div className="absolute top-4 left-4 flex gap-6">
         {stateRef.current.tanks.map(t => (
@@ -401,6 +441,78 @@ export default function GameCanvas({ onGameOver }: GameCanvasProps) {
             </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+function TouchControlPad({ color, className, onInput }: { playerId: number, color: string, className: string, onInput: (input: { dx: number, dy: number, shoot: boolean }) => void }) {
+  const [input, setInput] = useState({ dx: 0, dy: 0, shoot: false });
+  const joystickRef = useRef<HTMLDivElement>(null);
+
+  const handleTouch = (e: React.TouchEvent) => {
+    if (!joystickRef.current) return;
+    const rect = joystickRef.current.getBoundingClientRect();
+    const touch = e.touches[0];
+    
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    
+    let dx = (touch.clientX - centerX) / (rect.width / 2);
+    let dy = (touch.clientY - centerY) / (rect.height / 2);
+    
+    // Clamp to 1
+    const dist = Math.hypot(dx, dy);
+    if (dist > 1) {
+        dx /= dist;
+        dy /= dist;
+    }
+
+    const newInput = { ...input, dx, dy };
+    setInput(newInput);
+    onInput(newInput);
+  };
+
+  const handleTouchEnd = () => {
+    const newInput = { ...input, dx: 0, dy: 0 };
+    setInput(newInput);
+    onInput(newInput);
+  };
+
+  return (
+    <div className={`absolute flex gap-4 pointer-events-auto ${className} p-2 bg-black/20 rounded-2xl border border-white/5 backdrop-blur-sm scale-75 md:scale-100`}>
+      <div 
+        ref={joystickRef}
+        className="w-24 h-24 rounded-full bg-white/5 border-2 border-white/10 relative overflow-hidden"
+        onTouchMove={handleTouch}
+        onTouchStart={handleTouch}
+        onTouchEnd={handleTouchEnd}
+      >
+        <div 
+            className="absolute w-10 h-10 rounded-full shadow-lg"
+            style={{ 
+                backgroundColor: color,
+                left: `calc(50% + ${input.dx * 30}% - 20px)`,
+                top: `calc(50% + ${input.dy * 30}% - 20px)`,
+                boxShadow: `0 0 20px ${color}`
+            }}
+        />
+      </div>
+      <button 
+        className="w-24 h-24 rounded-full border-2 font-black italic flex items-center justify-center active:scale-95 transition-transform"
+        style={{ borderColor: color, color: color, boxShadow: input.shoot ? `inset 0 0 20px ${color}` : 'none' }}
+        onTouchStart={() => {
+            const newInput = { ...input, shoot: true };
+            setInput(newInput);
+            onInput(newInput);
+        }}
+        onTouchEnd={() => {
+            const newInput = { ...input, shoot: false };
+            setInput(newInput);
+            onInput(newInput);
+        }}
+      >
+        FIRE
+      </button>
     </div>
   );
 }

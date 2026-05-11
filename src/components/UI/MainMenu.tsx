@@ -6,6 +6,7 @@
 import { motion } from 'motion/react';
 import { Trophy, Play, Settings, Users, Keyboard } from 'lucide-react';
 import { COLORS } from '../../constants';
+import { PlayerId } from '../../types';
 
 interface MainMenuProps {
   onStart: () => void;
@@ -27,7 +28,7 @@ export default function MainMenu({ onStart, scores }: MainMenuProps) {
         <p className="text-cyan-400/60 uppercase tracking-[0.5em] text-sm font-bold">Arena Battle Royale</p>
       </motion.div>
 
-      <div className="grid grid-cols-2 gap-8 mb-12 max-w-2xl w-full">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-12 max-w-2xl w-full">
         <motion.div 
             initial={{ x: -20, opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}

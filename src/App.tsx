@@ -17,25 +17,27 @@ import { motion, AnimatePresence } from 'motion/react';
 
 export default function App() {
   const [gameState, setGameState] = useState<GameState>('MENU');
-  const [winner, setWinner] = useState<PlayerId | 0>(0);
+  const [winner, setWinner] = useState<PlayerId | null>(null);
   const [scores, setScores] = useState<Record<PlayerId, number>>({ 1: 0, 2: 0, 3: 0, 4: 0 });
 
   const startGame = () => {
     setGameState('PLAYING');
-    setWinner(0);
+    setWinner(null);
   };
 
-  const handleGameOver = (winnerId: PlayerId) => {
+  const handleGameOver = (winnerId: PlayerId | 0) => {
     if (winnerId !== 0) {
       setScores(prev => ({ ...prev, [winnerId]: prev[winnerId] + 1 }));
+      setWinner(winnerId);
+    } else {
+      setWinner(null);
     }
-    setWinner(winnerId);
     setGameState('GAMEOVER');
   };
 
   const goMenu = () => {
     setGameState('MENU');
-    setWinner(0);
+    setWinner(null);
   };
 
   return (
@@ -74,7 +76,7 @@ export default function App() {
               exit={{ opacity: 0 }}
             >
               <GameOver 
-                winnerId={winner as PlayerId} 
+                winnerId={winner ?? 0} 
                 onRestart={startGame} 
                 onMenu={goMenu} 
               />
